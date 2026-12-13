@@ -138,11 +138,11 @@ Internet-Draft                   ECONFRI                   December 2026
      11.6.  Payment-Request Fraud  . . . . . . . . . . . . . . . . .  28
      11.7.  Payer Requirements . . . . . . . . . . . . . . . . . . .  30
      11.8.  Toll Receivers and Bounce Amplification  . . . . . . . .  31
-     11.9.  Paid Delivery and Laundering . . . . . . . . . . . . . .  32
+     11.9.  Paid Delivery and Laundering . . . . . . . . . . . . . .  33
      11.10. Deployment Stages  . . . . . . . . . . . . . . . . . . .  33
    12. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  34
      12.1.  SMTP Service Extension Registration  . . . . . . . . . .  34
-     12.2.  SMTP Enhanced Status Code Registration . . . . . . . . .  34
+     12.2.  SMTP Enhanced Status Code Registration . . . . . . . . .  35
      12.3.  Well-Known URI Registration  . . . . . . . . . . . . . .  35
      12.4.  Underscored DNS Node Names . . . . . . . . . . . . . . .  35
    13. References  . . . . . . . . . . . . . . . . . . . . . . . . .  35
@@ -151,9 +151,9 @@ Internet-Draft                   ECONFRI                   December 2026
    Appendix A.  Example Sessions . . . . . . . . . . . . . . . . . .  38
      A.1.  Unknown Sender (Accepted) . . . . . . . . . . . . . . . .  38
      A.2.  Low-Reputation Sender (Challenged, Temporary Profile) . .  39
-     A.3.  Very Low Reputation (Rejected Without Challenge)  . . . .  39
+     A.3.  Very Low Reputation (Rejected Without Challenge)  . . . .  40
      A.4.  Hold-and-Release Profile (Challenged, Then Paid)  . . . .  40
-   Appendix B.  Cost Function Reference  . . . . . . . . . . . . . .  41
+   Appendix B.  Cost Function Reference  . . . . . . . . . . . . . .  42
    Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  42
 
 
@@ -1637,7 +1637,15 @@ Internet-Draft                   ECONFRI                   December 2026
       inbound message;
 
    *  recompute the token from the queued message (Section 7.4) and
-      refuse a challenge whose token does not match;
+      refuse a challenge whose token does not match.  A payer that
+      cannot learn the envelope used for each message, because its
+      sending service chooses the return path itself (as hosted relays
+      commonly do), cannot recompute the token.  Such a payer MUST
+      instead refuse a challenge unless every message in its quote
+      matches a message the payer sent to that recipient, identified by
+      the Message-ID its sending service reported for that message, and
+      the challenge URI passes the check in Section 6.1.  Recomputing
+      the token remains RECOMMENDED wherever the envelope is known;
 
    *  match every message in the quote it pays (Section 6.2) to mail it
       sent, and pay only for those, or for a subset;
@@ -1666,14 +1674,6 @@ Internet-Draft                   ECONFRI                   December 2026
    a message an automated agent composes on its owner's behalf, MAY be
    paid automatically only within a spending mandate that the sender's
    owner has set for that sender.  The mandate MUST limit the price paid
-   per message and the total per period, and the payer MUST ask a person
-   before paying a recipient domain for the first time under it.  These
-   rules keep a payer out of mail loops, bounce amplification and toll
-   domains (Section 11.8): a third party can cause the first kind of
-   mail to be sent to a toll domain, but not mail an owner's agent
-   chooses to send, and a toll domain first reached by an agent still
-   needs a person's approval.
-
 
 
 
@@ -1681,6 +1681,14 @@ Bryar                     Expires 10 June 2027                 [Page 30]
 
 Internet-Draft                   ECONFRI                   December 2026
 
+
+   per message and the total per period, and the payer MUST ask a person
+   before paying a recipient domain for the first time under it.  These
+   rules keep a payer out of mail loops, bounce amplification and toll
+   domains (Section 11.8): a third party can cause the first kind of
+   mail to be sent to a toll domain, but not mail an owner's agent
+   chooses to send, and a toll domain first reached by an agent still
+   needs a person's approval.
 
    Providers SHOULD present a challenge to their user in their own
    interface rather than as a bare link in a bounce, and a provider that
@@ -1723,20 +1731,17 @@ Internet-Draft                   ECONFRI                   December 2026
       never paid, and a sending provider SHOULD count it against the
       challenging domain.
 
-   *  Sending providers SHOULD track the share of their users'
-      authenticated mail that each receiving domain challenges, and
-      SHOULD stop presenting, or warn about, challenges from domains
-      whose rate is anomalous.
-
-
-
-
 
 
 Bryar                     Expires 10 June 2027                 [Page 31]
 
 Internet-Draft                   ECONFRI                   December 2026
 
+
+   *  Sending providers SHOULD track the share of their users'
+      authenticated mail that each receiving domain challenges, and
+      SHOULD stop presenting, or warn about, challenges from domains
+      whose rate is anomalous.
 
    *  Receiving operators SHOULD monitor their own challenge rate and
       alert on sudden changes, which may indicate a compromised
@@ -1774,6 +1779,21 @@ Internet-Draft                   ECONFRI                   December 2026
    Measured validation of these risks at scale is future work;
    functional results are in Section 10.5.
 
+
+
+
+
+
+
+
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 32]
+
+Internet-Draft                   ECONFRI                   December 2026
+
+
 11.9.  Paid Delivery and Laundering
 
    Payment must not turn mail the receiver would otherwise refuse into
@@ -1785,14 +1805,6 @@ Internet-Draft                   ECONFRI                   December 2026
    sender identifiable to the recipient (for example in Reply-To and an
    original-sender field), MUST carry its verdict on the message, and
    MUST NOT let the original sender's display name imitate an address.
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 32]
-
-Internet-Draft                   ECONFRI                   December 2026
-
 
 11.10.  Deployment Stages
 
@@ -1828,6 +1840,16 @@ Internet-Draft                   ECONFRI                   December 2026
       authenticated first contact within its published first-contact
       allowance (Section 4.5 and Section 11.8);
 
+
+
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 33]
+
+Internet-Draft                   ECONFRI                   December 2026
+
+
    *  MUST be able to turn direct payment off per domain, and MUST turn
       it off on evidence of forged ECONFRI requests or captured payment
       signatures;
@@ -1839,16 +1861,6 @@ Internet-Draft                   ECONFRI                   December 2026
    NOT be deployed widely, or promoted to end users, in this stage.
    Move on when at least one sending service implements Section 6.2.1
    and at least one wallet makes the checks of Section 6.5.
-
-
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 33]
-
-Internet-Draft                   ECONFRI                   December 2026
-
 
    Stage 2, sender support.  Sending services publish payment keys and
    present challenges in their own interface, and wallets make the
@@ -1887,6 +1899,13 @@ Internet-Draft                   ECONFRI                   December 2026
 
    Additional verbs  none
 
+
+
+Bryar                     Expires 10 June 2027                 [Page 34]
+
+Internet-Draft                   ECONFRI                   December 2026
+
+
    Added behavior  Rejection replies carrying the ECONFRI challenge text
       (Section 5.1) for senders below the reputation threshold, at RCPT
       TO or after DATA
@@ -1895,16 +1914,6 @@ Internet-Draft                   ECONFRI                   December 2026
 
    This document requests registration of three enhanced status codes as
    specified in Section 8.
-
-
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 34]
-
-Internet-Draft                   ECONFRI                   December 2026
-
 
 12.3.  Well-Known URI Registration
 
@@ -1943,15 +1952,6 @@ Internet-Draft                   ECONFRI                   December 2026
               DOI 10.17487/RFC2119, March 1997,
               <https://www.rfc-editor.org/rfc/rfc2119>.
 
-   [RFC3463]  Vaudreuil, G., "Enhanced Mail System Status Codes",
-              RFC 3463, DOI 10.17487/RFC3463, January 2003,
-              <https://www.rfc-editor.org/rfc/rfc3463>.
-
-   [RFC3834]  Moore, K., "Recommendations for Automatic Responses to
-              Electronic Mail", RFC 3834, DOI 10.17487/RFC3834, August
-              2004, <https://www.rfc-editor.org/rfc/rfc3834>.
-
-
 
 
 
@@ -1961,6 +1961,14 @@ Bryar                     Expires 10 June 2027                 [Page 35]
 
 Internet-Draft                   ECONFRI                   December 2026
 
+
+   [RFC3463]  Vaudreuil, G., "Enhanced Mail System Status Codes",
+              RFC 3463, DOI 10.17487/RFC3463, January 2003,
+              <https://www.rfc-editor.org/rfc/rfc3463>.
+
+   [RFC3834]  Moore, K., "Recommendations for Automatic Responses to
+              Electronic Mail", RFC 3834, DOI 10.17487/RFC3834, August
+              2004, <https://www.rfc-editor.org/rfc/rfc3834>.
 
    [RFC5248]  Hansen, T. and J. Klensin, "A Registry for SMTP Enhanced
               Mail System Status Codes", BCP 138, RFC 5248,
@@ -2000,14 +2008,6 @@ Internet-Draft                   ECONFRI                   December 2026
               (JOSE)", RFC 8037, DOI 10.17487/RFC8037, January 2017,
               <https://www.rfc-editor.org/rfc/rfc8037>.
 
-   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
-              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
-              May 2017, <https://www.rfc-editor.org/rfc/rfc8174>.
-
-   [RFC8552]  Crocker, D., "Scoped Interpretation of DNS Resource
-              Records through "Underscored" Naming of Attribute Leaves",
-              BCP 222, RFC 8552, DOI 10.17487/RFC8552, March 2019,
-              <https://www.rfc-editor.org/rfc/rfc8552>.
 
 
 
@@ -2017,6 +2017,15 @@ Bryar                     Expires 10 June 2027                 [Page 36]
 
 Internet-Draft                   ECONFRI                   December 2026
 
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
+              May 2017, <https://www.rfc-editor.org/rfc/rfc8174>.
+
+   [RFC8552]  Crocker, D., "Scoped Interpretation of DNS Resource
+              Records through "Underscored" Naming of Attribute Leaves",
+              BCP 222, RFC 8552, DOI 10.17487/RFC8552, March 2019,
+              <https://www.rfc-editor.org/rfc/rfc8552>.
 
    [RFC9110]  Fielding, R., Ed., Nottingham, M., Ed., and J. Reschke,
               Ed., "HTTP Semantics", STD 97, RFC 9110,
@@ -2055,15 +2064,6 @@ Internet-Draft                   ECONFRI                   December 2026
               Journal of Economic Perspectives Vol. 26, No. 3, pp.
               87-110, 2012.
 
-   [RFC1870]  Klensin, J., Freed, N., and K. Moore, "SMTP Service
-              Extension for Message Size Declaration", STD 10, RFC 1870,
-              DOI 10.17487/RFC1870, November 1995,
-              <https://www.rfc-editor.org/rfc/rfc1870>.
-
-   [RFC2920]  Freed, N., "SMTP Service Extension for Command
-              Pipelining", STD 60, RFC 2920, DOI 10.17487/RFC2920,
-              September 2000, <https://www.rfc-editor.org/rfc/rfc2920>.
-
 
 
 
@@ -2073,6 +2073,15 @@ Bryar                     Expires 10 June 2027                 [Page 37]
 
 Internet-Draft                   ECONFRI                   December 2026
 
+
+   [RFC1870]  Klensin, J., Freed, N., and K. Moore, "SMTP Service
+              Extension for Message Size Declaration", STD 10, RFC 1870,
+              DOI 10.17487/RFC1870, November 1995,
+              <https://www.rfc-editor.org/rfc/rfc1870>.
+
+   [RFC2920]  Freed, N., "SMTP Service Extension for Command
+              Pipelining", STD 60, RFC 2920, DOI 10.17487/RFC2920,
+              September 2000, <https://www.rfc-editor.org/rfc/rfc2920>.
 
    [RFC3207]  Hoffman, P., "SMTP Service Extension for Secure SMTP over
               Transport Layer Security", RFC 3207, DOI 10.17487/RFC3207,
@@ -2102,6 +2111,25 @@ Appendix A.  Example Sessions
 
 A.1.  Unknown Sender (Accepted)
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 38]
+
+Internet-Draft                   ECONFRI                   December 2026
+
+
    S: 220 mx.example.com ESMTP cloud-smtp
    C: EHLO mail.sender.example
    S: 250-mx.example.com
@@ -2123,13 +2151,6 @@ A.1.  Unknown Sender (Accepted)
    C: QUIT
    S: 221 2.0.0 Bye
 
-
-
-Bryar                     Expires 10 June 2027                 [Page 38]
-
-Internet-Draft                   ECONFRI                   December 2026
-
-
 A.2.  Low-Reputation Sender (Challenged, Temporary Profile)
 
    S: 220 mx.example.com ESMTP cloud-smtp
@@ -2148,6 +2169,22 @@ A.2.  Low-Reputation Sender (Challenged, Temporary Profile)
 
    [The sending service, or a person from the bounce, pays
     $0.000631 (score 40); the token is marked as paid]
+
+
+
+
+
+
+
+
+
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 39]
+
+Internet-Draft                   ECONFRI                   December 2026
+
 
    S: 220 mx.example.com ESMTP cloud-smtp
    C: EHLO mail.spammer.net
@@ -2169,23 +2206,6 @@ A.2.  Low-Reputation Sender (Challenged, Temporary Profile)
 
 A.3.  Very Low Reputation (Rejected Without Challenge)
 
-
-
-
-
-
-
-
-
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 39]
-
-Internet-Draft                   ECONFRI                   December 2026
-
-
    S: 220 mx.example.com ESMTP cloud-smtp
    C: EHLO botnet-node.example
    S: 250-mx.example.com
@@ -2202,6 +2222,25 @@ A.4.  Hold-and-Release Profile (Challenged, Then Paid)
 
    The receiver decides after DATA, holds the message and rejects it
    with the challenge text (long lines are wrapped here):
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 40]
+
+Internet-Draft                   ECONFRI                   December 2026
+
 
    C: MAIL FROM:<sales@sender.example>
    S: 250 2.1.0 OK
@@ -2233,15 +2272,6 @@ A.4.  Hold-and-Release Profile (Challenged, Then Paid)
    The sending service recomputes the token from its queued message,
    matches it, asks its user, then fetches the quote:
 
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 40]
-
-Internet-Draft                   ECONFRI                   December 2026
-
-
    GET /t/8ea8484f...106b HTTP/1.1
    Host: pay.example.com
    Accept: application/json
@@ -2260,6 +2290,13 @@ Internet-Draft                   ECONFRI                   December 2026
    Signature: sig1=:<base64 Ed25519 signature>:
 
    HTTP/1.1 200 OK
+
+
+
+Bryar                     Expires 10 June 2027                 [Page 41]
+
+Internet-Draft                   ECONFRI                   December 2026
+
 
    The receiver delivers the held message.  If the sending MTA later
    resends it, the resend is accepted and discarded:
@@ -2286,18 +2323,6 @@ Appendix B.  Cost Function Reference
 
    This produces:
 
-
-
-
-
-
-
-
-Bryar                     Expires 10 June 2027                 [Page 41]
-
-Internet-Draft                   ECONFRI                   December 2026
-
-
    Score 49:  $0.000121
    Score 45:  $0.000252
    Score 40:  $0.000631
@@ -2320,31 +2345,6 @@ Author's Address
    Independent
    Email: dbryar@gmail.com
    URI:   https://github.com/nexustech-au/cloud-smtp
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

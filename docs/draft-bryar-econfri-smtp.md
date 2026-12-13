@@ -807,7 +807,7 @@ An agent that pays challenges automatically (an MTA, a mail provider, or a walle
 
 * pay only challenges it received in an SMTP reply to its own transaction, or found in a delivery status notification it generated itself, and never a challenge found in the content of an inbound message;
 
-* recompute the token from the queued message ({{token-generation}}) and refuse a challenge whose token does not match;
+* recompute the token from the queued message ({{token-generation}}) and refuse a challenge whose token does not match.  A payer that cannot learn the envelope used for each message, because its sending service chooses the return path itself (as hosted relays commonly do), cannot recompute the token.  Such a payer MUST instead refuse a challenge unless every message in its quote matches a message the payer sent to that recipient, identified by the Message-ID its sending service reported for that message, and the challenge URI passes the check in {{challenge-uri}}.  Recomputing the token remains RECOMMENDED wherever the envelope is known;
 
 * match every message in the quote it pays ({{payment-endpoint}}) to mail it sent, and pay only for those, or for a subset;
 
