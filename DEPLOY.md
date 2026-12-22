@@ -42,6 +42,7 @@ You need a Cloudflare account with the mail domains on Cloudflare DNS, [bun](htt
    bunx wrangler queues create edge-mail-feedback-dead --message-retention-period-secs 1209600
    bunx wrangler queues create edge-mail-release
    ```
+   On the Workers Free plan, `queues create` may refuse 14 days ("The specified queue settings are invalid"). Use `--message-retention-period-secs 86400` (one day), and raise it with `queues update` after moving to Paid.
 2. **Set lifecycle rules** on the bucket: held mail expires after 7 days at most, release markers after 30:
    ```sh
    bunx wrangler r2 bucket lifecycle add edge-mail-messages held-7d held/ --expire-days 7
@@ -60,6 +61,8 @@ You need a Cloudflare account with the mail domains on Cloudflare DNS, [bun](htt
    for f in ../../migrations/dir/*.sql; do bunx wrangler d1 execute edge-mail-dir --remote --file "$f"; done
    ```
    That loop is for **new databases only**. On a database that already exists, run only the files added since it was last migrated (for v0.3.0, `migrations/rep/0004_feedback_dedup_sender.sql` and `migrations/dir/0003_retired.sql`). Re-running older files is not safe: `rep/0002` drops and recreates `payment_receipts`.
+
+   **Don't use `wrangler d1 migrations apply`.** Files run with `d1 execute` aren't recorded in Wrangler's `d1_migrations` table, so `apply` would run them again, `rep/0002` included, and delete every payment receipt.
 6. **Set the secrets:** `bunx wrangler secret put SPAMHAUS_DQS_KEY` in `crates/filter`, if you use Spamhaus DQS.
 7. **Deploy pay first** (it defines the `Token` Durable Object the filter binds), then the filter:
    ```sh
@@ -98,12 +101,25 @@ Everything deployment-specific lives in your `.env` (and your fork's secrets), s
 
 ## Upgrading to v0.3.0
 
-In this order, so the consumer can read everything before anything new is sent:
+In this order, so the consumer can read everything before anything new is sent. Commands run from `crates/filter`.
 
-1. **Queues:** `bunx wrangler queues create edge-mail-feedback-dead --message-retention-period-secs 1209600`, and give the existing DLQ the same retention: `bunx wrangler queues update edge-mail-feedback-dlq --message-retention-period-secs 1209600`.
-2. **Migrations:** `bunx wrangler d1 execute edge-mail-rep --remote --file ../../migrations/rep/0004_feedback_dedup_sender.sql` and `bunx wrangler d1 execute edge-mail-dir --remote --file ../../migrations/dir/0003_retired.sql` (from `crates/filter`). It rebuilds `feedback_events`; run it in a quiet moment, since the feedback consumer may be writing to the old table while it runs, and re-send anything that lands in the DLQ meanwhile.
-3. **Render and deploy:** `bun scripts/render-wrangler.ts`, then pay, then the filter (the filter's config now has the DLQ consumer and `retry_delay`).
-4. **Only then** may a mail store send `forgotten` and `answered` events (cloud-mail gates new outcomes behind a runtime flag).
+Before you start, save a restore point for each database (`bunx wrangler d1 time-travel info edge-mail-rep`, and the same for `edge-mail-dir`) and note the live version of each Worker (`bunx wrangler deployments list`).
+
+1. **Queues:** create the ones you don't have (`bunx wrangler queues list`): `bunx wrangler queues create edge-mail-feedback-dlq --message-retention-period-secs 1209600`, and the same for `edge-mail-feedback-dead`. If the DLQ already exists, give it the same retention with `queues update`. On the Free plan use `86400`: failed events then last one day, not 14, and the DLQ's 48 hourly retries can't all run.
+2. **Pause feedback:** `bunx wrangler queues pause-delivery edge-mail-feedback`. The next step rebuilds `feedback_events`, and the old consumer can't write to the new table. Events wait in the queue meanwhile.
+3. **Migrations:** first check whether `rep/0003` was ever run, because `rep/0004` needs its columns:
+   ```sh
+   bunx wrangler d1 execute edge-mail-rep --remote --command "SELECT name FROM sqlite_master WHERE name = 'correspondents'"
+   ```
+   If that returns nothing, run `0003` first. Skip it if the table is there.
+   ```sh
+   bunx wrangler d1 execute edge-mail-rep --remote --file ../../migrations/rep/0003_correspondents.sql   # only if missing
+   bunx wrangler d1 execute edge-mail-rep --remote --file ../../migrations/rep/0004_feedback_dedup_sender.sql
+   bunx wrangler d1 execute edge-mail-dir --remote --file ../../migrations/dir/0003_retired.sql
+   ```
+4. **Render and deploy:** `bun scripts/render-wrangler.ts`, then pay, then the filter (the filter's config now has the DLQ consumer and `retry_delay`).
+5. **Resume feedback:** `bunx wrangler queues resume-delivery edge-mail-feedback`.
+6. **Only then** may a mail store send `forgotten` and `answered` events (cloud-mail gates new outcomes behind a runtime flag).
 
 To roll back to v0.2.0, the mail store first stops sending `forgotten` and `answered`: v0.2.0 can't decode them, so those events would go to the DLQ and then the dead queue. The thread-reply exemption also goes with the rollback. After the store turns the flags off, wait out its flag cache (a few minutes), then wait for `edge-mail-feedback` to empty. If `edge-mail-feedback-dlq` still holds events (v0.2.0 has no consumer for it, and if v0.3.0's consumer is the fault they won't drain), move them to `edge-mail-feedback-dead`, which keeps them 14 days, and redrive them after re-upgrading. Then deploy v0.2.0; when the flags come back on after a re-upgrade, the store re-sends any `forgotten` it held back.
 
