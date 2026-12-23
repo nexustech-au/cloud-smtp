@@ -54,18 +54,29 @@ pub async fn run(env: &Env, job: &Job) -> Result<String> {
     let deliver_to = field("deliver_to");
     let done = match field("deliver_mode").as_str() {
         "forward" => {
+            // As in the filter: the store's copy first, and trouble with it never holds up
+            // the mail.
+            let copy = if field("store_copy") == "true" {
+                stage(env, job, &raw, field("from"), field("to"), field("to"))
+                    .await
+                    .map_err(|e| worker::console_error!("store copy of {key} failed: {e}"))
+                    .ok()
+            } else {
+                None
+            };
             let released_from = format!("released@{rcpt_domain}");
-            let out = release::rewrite(&raw, &released_from, &rcpt_domain, &job.token);
+            let out = release::rewrite(
+                &raw,
+                &released_from,
+                &rcpt_domain,
+                &job.token,
+                copy.as_deref(),
+            );
             send(env, &released_from, &deliver_to, out).await?;
             format!("released {key} to {deliver_to}")
         }
         "api" => {
-            // The store gets the original message, not the copy rewritten for
-            // `send_email`, so it keeps the sender's From, DKIM and authentication results.
-            let parsed = MessageParser::default().parse_headers(&raw);
-            let from = field("from");
             let rcpt = field("to");
-            let id = Identity::from_message(&from, handoff::trusted_auth(parsed.as_ref()).as_ref());
             // A copy held before `deliver_to` named the mailbox in API mode holds the
             // store's name instead: deliver it to the recipient as received.
             let to = if deliver_to.contains('@') {
@@ -73,23 +84,7 @@ pub async fn run(env: &Env, job: &Job) -> Result<String> {
             } else {
                 rcpt.clone()
             };
-            let staged = format!("stage/released-{}-{}.eml", &job.token[..16], job.id);
-            bucket.put(&staged, raw.clone()).execute().await?;
-            let body = Delivery {
-                v: 1,
-                message_id: handoff::message_id(parsed.as_ref(), &raw),
-                from,
-                to,
-                rcpt,
-                raw_size: raw.len() as u64,
-                raw_key: staged.clone(),
-                received_at: worker::Date::now().as_millis() / 1000,
-                keys: id.keys(),
-                released: true,
-                score: None,
-                verdict: serde_json::json!({ "action": "accept", "released": true, "token": job.token }),
-            };
-            env.queue("DELIVER_QUEUE")?.send(body).await?;
+            let staged = stage(env, job, &raw, field("from"), to, rcpt).await?;
             format!("staged {staged}")
         }
         other => {
@@ -101,6 +96,42 @@ pub async fn run(env: &Env, job: &Job) -> Result<String> {
     bucket.put(&marker, Vec::<u8>::new()).execute().await?;
     bucket.delete(&key).await?;
     Ok(done)
+}
+
+/// Hands a released message to the mail store and returns the staged copy's key. The store
+/// gets the original message, not the copy rewritten for `send_email`, so it keeps the
+/// sender's From, DKIM and authentication results.
+async fn stage(
+    env: &Env,
+    job: &Job,
+    raw: &[u8],
+    from: String,
+    to: String,
+    rcpt: String,
+) -> Result<String> {
+    let parsed = MessageParser::default().parse_headers(raw);
+    let id = Identity::from_message(&from, handoff::trusted_auth(parsed.as_ref()).as_ref());
+    let staged = format!("stage/released-{}-{}.eml", &job.token[..16], job.id);
+    env.bucket("MESSAGES")?
+        .put(&staged, raw.to_vec())
+        .execute()
+        .await?;
+    let body = Delivery {
+        v: 1,
+        message_id: handoff::message_id(parsed.as_ref(), raw),
+        from,
+        to,
+        rcpt,
+        raw_size: raw.len() as u64,
+        raw_key: staged.clone(),
+        received_at: worker::Date::now().as_millis() / 1000,
+        keys: id.keys(),
+        released: true,
+        score: None,
+        verdict: serde_json::json!({ "action": "accept", "released": true, "token": job.token }),
+    };
+    env.queue("DELIVER_QUEUE")?.send(body).await?;
+    Ok(staged)
 }
 
 async fn send(env: &Env, from: &str, to: &str, mut raw: Vec<u8>) -> Result<()> {

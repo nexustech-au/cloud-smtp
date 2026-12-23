@@ -19,6 +19,16 @@ Once mail is accepted, cloud-smtp either **forwards it as an MTA** to another SM
 | Adds | `X-Edge-Mail-Verdict` / `-Score` headers (forward allows adding `X-` headers) | Verdict and score in the message body |
 | Retries | Cloudflare's | Queue retries, then a dead-letter queue |
 
+### Forward, with a copy to the store (v0.4.0)
+
+`domains.store_copy = 1` on a forwarding domain hands every delivered message to the mail store as well, exactly as API mode would. Mail keeps arriving where it always did while the store fills, so a domain can run both until people can read their mail in the store (owner, 2026-12-23).
+
+- **The forwarded copy decides.** If staging or queueing the store's copy fails, an error is logged and the message is forwarded anyway. The store finds what it missed when the old mailbox is imported.
+- **The store's copy goes first.** If forwarding then fails, the sender tries again and the store gets a second copy, which it recognises as the same message. The other order would put two copies in the old mailbox.
+- **`to` is the address as received.** An alias on a forwarding domain names where to forward, which means nothing to the store.
+- **No duplicates at import.** The forwarded copy carries `X-Edge-Mail-Store-Copy: <rawKey>` (`handoff::STORE_COPY_HEADER`), so the import can tell it is a delivery the store has. A paid release needs this, because its forwarded copy is rewritten. A sender could write the field too, so it counts only when the store has that delivery for that account.
+- **Mail that is refused, or held and never paid for,** goes to neither.
+
 ### API message (as built: `edge_mail_core::handoff::Delivery`)
 
 The mail store reads this type through its git dependency on `edge_mail_core`, so the two sides can't drift.

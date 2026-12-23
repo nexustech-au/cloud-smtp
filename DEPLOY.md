@@ -99,6 +99,22 @@ CI renders with `--placeholders`, so a key that isn't set (a fork's pull request
 
 Everything deployment-specific lives in your `.env` (and your fork's secrets), so a fork needs no code changes: create your own resources, fill in your own values, render, deploy. Keep `PAY_WALLET_ADDR` on a test network until you've run the validation plan ([proposal-validation](docs/design/concepts/proposal-validation/README.md)).
 
+## Upgrading to v0.4.0
+
+v0.4.0 can hand the mail store a copy of mail it forwards. Nothing changes until you turn that on for a domain. Commands run from `crates/filter`.
+
+1. **Migration, before the filter:** the new filter reads the new column, and without it every message would be deferred.
+   ```sh
+   bunx wrangler d1 execute edge-mail-dir --remote --file ../../migrations/dir/0004_store_copy.sql
+   ```
+2. **Render and deploy:** `bun scripts/render-wrangler.ts`, then pay, then the filter.
+3. **Turn it on for a domain**, only once the mail store's consumer is deployed and knows the domain. Until then copies wait in `edge-mail-deliver` and expire there.
+   ```sh
+   bunx wrangler d1 execute edge-mail-dir --remote --command "UPDATE domains SET store_copy = 1 WHERE name = 'example.com'"
+   ```
+
+Set it back to `0` to stop. To roll back, deploy v0.3.0: it ignores the column.
+
 ## Upgrading to v0.3.0
 
 In this order, so the consumer can read everything before anything new is sent. Commands run from `crates/filter`.

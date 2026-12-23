@@ -1,8 +1,8 @@
-//! Delivery once a message is accepted: forward as an MTA, or stage it for an API.
+//! Delivery once a message is accepted: forward as an MTA, stage it for an API, or both.
 //! Design: `docs/design/concepts/delivery/README.md`.
 
 use crate::store::{Directory, Domain};
-use edge_mail_core::handoff::Delivery;
+use edge_mail_core::handoff::{Delivery, STORE_COPY_HEADER};
 use edge_mail_core::identity::Keys;
 use worker::{Date, Env, ForwardableEmailMessage, Headers, Result};
 
@@ -31,8 +31,26 @@ pub async fn deliver(
     facts: Facts<'_>,
 ) -> Result<String> {
     match domain.delivery_mode.as_str() {
-        "forward" => forward(message, domain, &dir.resolved, dir.via_alias, headers).await,
-        "api" => stage(message, env, &dir.resolved, raw, facts).await,
+        "forward" => {
+            let copy = if domain.copies_to_store() {
+                store_copy(message, env, raw, facts).await
+            } else {
+                None
+            };
+            let mut headers = headers.clone();
+            if let Some(key) = &copy {
+                headers.push((STORE_COPY_HEADER, key.clone()));
+            }
+            let done = forward(message, domain, &dir.resolved, dir.via_alias, &headers).await?;
+            Ok(match copy {
+                Some(key) => format!("{done}, copy staged {key}"),
+                None => done,
+            })
+        }
+        "api" => {
+            let key = stage(message, env, &dir.resolved, raw, facts).await?;
+            Ok(format!("staged {key}"))
+        }
         other => Err(worker::Error::RustError(format!(
             "domain {} has unknown delivery mode {other}",
             domain.name
@@ -77,8 +95,31 @@ async fn forward(
     Ok(format!("forwarded to {dest}"))
 }
 
-/// Writes the raw message to R2 `stage/` and queues the API message. The consumer that
-/// calls the storage API belongs to the storage project.
+/// The mail store's copy of a message that is also forwarded, and its key. It comes first, so
+/// the forwarded message can name it: if forwarding then fails and the sender tries again, the
+/// store gets a second copy, which it recognises. The other order would forward twice.
+///
+/// Trouble here never stops the mail. A copy the store misses is found by the later import.
+async fn store_copy(
+    message: &ForwardableEmailMessage,
+    env: &Env,
+    raw: &[u8],
+    facts: Facts<'_>,
+) -> Option<String> {
+    // An alias here names where to forward, which the store doesn't know. It has its own
+    // aliases, so it gets the address as received.
+    let rcpt = facts.rcpt;
+    match stage(message, env, rcpt, raw, facts).await {
+        Ok(key) => Some(key),
+        Err(e) => {
+            worker::console_error!("store copy failed for {rcpt}, forwarding anyway: {e}");
+            None
+        }
+    }
+}
+
+/// Writes the raw message to R2 `stage/`, queues the API message, and returns the key. The
+/// consumer belongs to the storage project.
 async fn stage(
     message: &ForwardableEmailMessage,
     env: &Env,
@@ -107,7 +148,7 @@ async fn stage(
         verdict: facts.verdict.clone(),
     };
     env.queue("DELIVER_QUEUE")?.send(body).await?;
-    Ok(format!("staged {key}"))
+    Ok(key)
 }
 
 /// The staged copy's key: the time, the token prefix, and a hash of the recipient and the
@@ -160,6 +201,7 @@ mod tests {
             delivery_target: target.into(),
             filter_mode: "enforce".into(),
             catch_all: 0.0,
+            store_copy: 0.0,
         }
     }
 
@@ -171,6 +213,20 @@ mod tests {
             "dan+receipts@example.org"
         );
         assert_eq!(destination(&d, "dan@example.org", true), "dan@example.org");
+    }
+
+    #[test]
+    fn only_a_forwarding_domain_with_the_switch_on_copies_to_the_store() {
+        let on = |mode: &str, store_copy| {
+            Domain {
+                store_copy,
+                ..domain(mode, "x")
+            }
+            .copies_to_store()
+        };
+        assert!(on("forward", 1.0));
+        assert!(!on("forward", 0.0));
+        assert!(!on("api", 1.0), "the store has it already");
     }
 
     #[test]

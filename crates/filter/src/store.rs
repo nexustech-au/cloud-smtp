@@ -19,11 +19,18 @@ pub struct Domain {
     /// `shadow` (log the verdict, deliver everything) or `enforce`.
     pub filter_mode: String,
     pub catch_all: f64,
+    /// Forward mode: the mail store gets a copy too.
+    pub store_copy: f64,
 }
 
 impl Domain {
     pub fn shadow(&self) -> bool {
         self.filter_mode != "enforce"
+    }
+
+    /// Whether forwarded mail also goes to the mail store.
+    pub fn copies_to_store(&self) -> bool {
+        self.delivery_mode == "forward" && self.store_copy != 0.0
     }
 }
 
@@ -61,7 +68,7 @@ pub async fn directory(env: &Env, rcpt: &str) -> Result<Directory> {
         .batch(vec![
             stmt(
                 &db,
-                "SELECT name, delivery_mode, delivery_target, filter_mode, catch_all \
+                "SELECT name, delivery_mode, delivery_target, filter_mode, catch_all, store_copy \
                  FROM domains WHERE name = ?1 AND enabled = 1",
                 &[s(domain)],
             )?,
@@ -204,6 +211,7 @@ mod tests {
             delivery_target: "storage".into(),
             filter_mode: "enforce".into(),
             catch_all: if catch_all { 1.0 } else { 0.0 },
+            store_copy: 0.0,
         }
     }
 
