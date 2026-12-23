@@ -12,6 +12,12 @@ use mail_parser::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// On a forwarded message the store also has: the `raw_key` of the store's copy. An import of
+/// the forwarded one can then tell they are the same delivery, even when the message was
+/// rewritten on the way (a paid release). A sender can write this field too, so it only
+/// counts when the store has a delivery by that key for the account.
+pub const STORE_COPY_HEADER: &str = "X-Edge-Mail-Store-Copy";
+
 /// One queue message per accepted recipient.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

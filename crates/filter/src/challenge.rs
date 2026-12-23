@@ -61,6 +61,8 @@ pub struct Hold<'a> {
     pub to: &'a str,
     /// How the pay Worker delivers it once paid: the domain's mode and destination.
     pub deliver_mode: &'a str,
+    /// Forwarded, with a copy to the mail store.
+    pub store_copy: bool,
     pub deliver_to: &'a str,
     pub price: MicroUsd,
     pub received_at: u64,
@@ -86,6 +88,7 @@ pub async fn hold(env: &Env, raw: &[u8], h: &Hold<'_>) -> Result<(HoldResult, St
         ("rcpt_domain".to_string(), rcpt_domain.to_string()),
         ("deliver_mode".to_string(), h.deliver_mode.to_string()),
         ("deliver_to".to_string(), h.deliver_to.to_string()),
+        ("store_copy".to_string(), h.store_copy.to_string()),
         ("price_musd".to_string(), h.price.to_string()),
         ("expires_at".to_string(), h.expires_at.to_string()),
     ]);

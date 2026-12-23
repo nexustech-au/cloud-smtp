@@ -234,6 +234,7 @@ async fn act(
                 from,
                 to,
                 deliver_mode: &domain.delivery_mode,
+                store_copy: domain.copies_to_store(),
                 deliver_to: &deliver::destination(domain, &dir.resolved, dir.via_alias),
                 price: *price_musd,
                 received_at: now,

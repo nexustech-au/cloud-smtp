@@ -12,6 +12,8 @@
 //! fields (`Received`, `DKIM-Signature`, `ARC-*`, `Authentication-Results`) and the
 //! sender's own extension fields are therefore dropped, not copied.
 
+use crate::handoff::STORE_COPY_HEADER;
+
 /// Header fields kept from the original: the message structure, addressing, threading
 /// and display fields Cloudflare allows. Everything else is dropped.
 const KEEP: &[&str] = &[
@@ -109,8 +111,14 @@ fn display(from: &str) -> String {
 /// From becomes Reply-To (unless one exists) and `X-Original-From`, the original
 /// Message-ID is kept in `X-Original-Message-ID` (Cloudflare sets its own), an
 /// `X-ECONFRI-Released` field records the token, and only [`KEEP`] fields are copied.
-/// The body is unchanged.
-pub fn rewrite(raw: &[u8], released_from: &str, rcpt_domain: &str, token: &str) -> Vec<u8> {
+/// `store_copy` is the key of the mail store's copy, when it has one. The body is unchanged.
+pub fn rewrite(
+    raw: &[u8],
+    released_from: &str,
+    rcpt_domain: &str,
+    token: &str,
+    store_copy: Option<&str>,
+) -> Vec<u8> {
     let (block, body, eol) = split(raw);
     let all = fields(block);
     let original_from = all
@@ -144,6 +152,9 @@ pub fn rewrite(raw: &[u8], released_from: &str, rcpt_domain: &str, token: &str) 
         line(format!("X-Original-Message-ID: {id}"));
     }
     line(format!("X-ECONFRI-Released: token={token}; paid"));
+    if let Some(key) = store_copy {
+        line(format!("{STORE_COPY_HEADER}: {key}"));
+    }
     for f in all {
         if !KEEP.contains(&name(f).as_str()) {
             continue;
@@ -173,7 +184,31 @@ Content-Type: text/plain\r\n\
 Body line 1\r\n\r\nBody line 3\r\n";
 
     fn text(raw: &[u8]) -> String {
-        String::from_utf8(rewrite(raw, "released@example.org", "example.org", "t0k")).unwrap()
+        String::from_utf8(rewrite(
+            raw,
+            "released@example.org",
+            "example.org",
+            "t0k",
+            None,
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn it_names_the_stores_copy_and_drops_a_forged_name() {
+        let forged = [b"X-Edge-Mail-Store-Copy: stage/theirs.eml\r\n", RAW].concat();
+        assert!(!text(&forged).contains("Store-Copy"));
+        let out = rewrite(
+            &forged,
+            "r@example.org",
+            "example.org",
+            "t",
+            Some("stage/1.eml"),
+        );
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("Store-Copy").count(), 1);
+        assert!(out.contains("\r\nX-Edge-Mail-Store-Copy: stage/1.eml\r\n"));
+        assert!(out.ends_with("\r\n\r\nBody line 1\r\n\r\nBody line 3\r\n"));
     }
 
     #[test]
@@ -225,7 +260,7 @@ Body line 1\r\n\r\nBody line 3\r\n";
     fn body_bytes_survive_untouched() {
         let mut raw = b"From: a@example.net\r\n\r\n".to_vec();
         raw.extend_from_slice(&[0xff, 0x00, 0x80, b'\r', b'\n']);
-        let out = rewrite(&raw, "r@example.org", "example.org", "t");
+        let out = rewrite(&raw, "r@example.org", "example.org", "t", None);
         assert!(out.ends_with(&[b'\r', b'\n', b'\r', b'\n', 0xff, 0x00, 0x80, b'\r', b'\n']));
     }
 }

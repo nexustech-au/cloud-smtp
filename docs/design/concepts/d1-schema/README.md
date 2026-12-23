@@ -31,7 +31,7 @@ There are two D1 databases. `REP_DB` ports the reputation tables from `legacy/go
 
 ### DIR_DB (`migrations/dir/0001_init.sql`, `0002_filter_mode.sql`)
 
-`domains(name PK, delivery_mode, delivery_target, filter_mode shadow|enforce, catch_all)`, `addresses(domain, local_part, PK both)`, `aliases(domain, local_part, target)`, `sender_lists(owner, pattern, kind allow|block)`.
+`domains(name PK, delivery_mode, delivery_target, filter_mode shadow|enforce, catch_all, store_copy)`, `addresses(domain, local_part, PK both)`, `aliases(domain, local_part, target)`, `sender_lists(owner, pattern, kind allow|block)`.
 
 `delivery_mode` and `delivery_target` let each domain choose forward or API (see [delivery](../delivery/README.md)).
 
