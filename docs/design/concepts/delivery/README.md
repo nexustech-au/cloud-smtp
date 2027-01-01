@@ -29,6 +29,8 @@ Once mail is accepted, cloud-smtp either **forwards it as an MTA** to another SM
 - **No duplicates at import.** The forwarded copy carries `X-Edge-Mail-Store-Copy: <rawKey>` (`handoff::STORE_COPY_HEADER`), so the import can tell it is a delivery the store has. A paid release needs this, because its forwarded copy is rewritten. A sender could write the field too, so it counts only when the store has that delivery for that account.
 - **Mail that is refused, or held and never paid for,** goes to neither.
 
+**When Cloudflare won't forward (v0.4.1).** Cloudflare never forwards a message that passes neither SPF nor DKIM. With the copy switched on, such a message counts as delivered once the store's copy is staged and queued, and the log says `not forwarded (unauthenticated)`. Before, the sender got a 4xx, retried, and could report the mail lost although the store had it. Every other failure to forward still gives a 4xx, because it may pass or is a mistake in our own settings. Without the copy, nothing changes.
+
 ### API message (as built: `edge_mail_core::handoff::Delivery`)
 
 The mail store reads this type through its git dependency on `edge_mail_core`, so the two sides can't drift.
