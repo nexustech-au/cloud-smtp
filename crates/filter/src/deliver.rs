@@ -21,6 +21,9 @@ pub struct Facts<'a> {
     pub verdict: &'a serde_json::Value,
 }
 
+/// Part of what `forward()` says when a message passes neither SPF nor DKIM.
+const UNAUTHENTICATED: &str = "non-authenticated emails cannot be forwarded";
+
 pub async fn deliver(
     message: &ForwardableEmailMessage,
     env: &Env,
@@ -41,11 +44,8 @@ pub async fn deliver(
             if let Some(key) = &copy {
                 headers.push((STORE_COPY_HEADER, key.clone()));
             }
-            let done = forward(message, domain, &dir.resolved, dir.via_alias, &headers).await?;
-            Ok(match copy {
-                Some(key) => format!("{done}, copy staged {key}"),
-                None => done,
-            })
+            let done = forward(message, domain, &dir.resolved, dir.via_alias, &headers).await;
+            settle(done, copy.as_deref())
         }
         "api" => {
             let key = stage(message, env, &dir.resolved, raw, facts).await?;
@@ -55,6 +55,22 @@ pub async fn deliver(
             "domain {} has unknown delivery mode {other}",
             domain.name
         ))),
+    }
+}
+
+/// What comes of a message that was forwarded, or not, with the store's copy named by `copy`.
+///
+/// Cloudflare never forwards mail that passes neither SPF nor DKIM, however often it is
+/// tried. Once the store has such a message it is delivered: an error would make the sender
+/// retry for days and then report it lost. Any other failure may pass or is ours to put
+/// right, so the sender still retries.
+fn settle(forwarded: Result<String>, copy: Option<&str>) -> Result<String> {
+    match (forwarded, copy) {
+        (Ok(done), Some(key)) => Ok(format!("{done}, copy staged {key}")),
+        (Err(e), Some(key)) if e.to_string().contains(UNAUTHENTICATED) => Ok(format!(
+            "not forwarded (unauthenticated), copy staged {key}"
+        )),
+        (done, _) => done,
     }
 }
 
@@ -227,6 +243,35 @@ mod tests {
         assert!(on("forward", 1.0));
         assert!(!on("forward", 0.0));
         assert!(!on("api", 1.0), "the store has it already");
+    }
+
+    #[test]
+    fn mail_that_can_never_be_forwarded_is_delivered_once_the_store_has_it() {
+        let failed = |why: &str| {
+            // As `forward` words it.
+            Err(worker::Error::RustError(format!(
+                "forward failed: Error {{ obj: JsValue(Error: {why}) }}"
+            )))
+        };
+        let refused = "non-authenticated emails cannot be forwarded";
+        assert_eq!(
+            settle(failed(refused), Some("stage/1")).unwrap(),
+            "not forwarded (unauthenticated), copy staged stage/1"
+        );
+        assert!(settle(failed(refused), None).is_err(), "nobody has it");
+        for why in [
+            "cannot forward email to same worker",
+            "destination address not verified",
+            "upstream 451",
+        ] {
+            assert!(settle(failed(why), Some("stage/1")).is_err(), "{why}");
+        }
+        let ok = || Ok("forwarded to a@x.org".to_string());
+        assert_eq!(
+            settle(ok(), Some("stage/1")).unwrap(),
+            "forwarded to a@x.org, copy staged stage/1"
+        );
+        assert_eq!(settle(ok(), None).unwrap(), "forwarded to a@x.org");
     }
 
     #[test]
