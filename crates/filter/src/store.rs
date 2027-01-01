@@ -199,83 +199,6 @@ fn resolve(
     as_is(d.catch_all != 0.0 && d.delivery_mode == "forward")
 }
 
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-
-    fn domain(mode: &str, catch_all: bool) -> Domain {
-        Domain {
-            name: "example.org".into(),
-            delivery_mode: mode.into(),
-            delivery_target: "storage".into(),
-            filter_mode: "enforce".into(),
-            catch_all: if catch_all { 1.0 } else { 0.0 },
-            store_copy: 0.0,
-        }
-    }
-
-    fn al(local: &str, target: &str) -> (String, String) {
-        (local.into(), target.into())
-    }
-
-    #[test]
-    fn exact_alias_then_address_then_collector() {
-        let d = domain("api", false);
-        let both = [
-            al("*", "collector@example.org"),
-            al("sales", "dan@example.org"),
-        ];
-        let r = resolve(Some(&d), "sales@example.org", false, false, &both);
-        assert_eq!((r.known, r.resolved.as_str()), (true, "dan@example.org"));
-
-        let star = [al("*", "collector@example.org")];
-        let r = resolve(Some(&d), "dan+x@example.org", true, false, &star);
-        assert_eq!(
-            (r.known, r.via_alias, r.resolved.as_str()),
-            (true, false, "dan+x@example.org"),
-            "a real mailbox never goes to the collector"
-        );
-
-        let r = resolve(Some(&d), "nobody@example.org", false, false, &star);
-        assert_eq!(
-            (r.known, r.resolved.as_str()),
-            (true, "collector@example.org")
-        );
-    }
-
-    #[test]
-    fn a_retired_address_never_reaches_the_catch_all() {
-        let d = domain("api", false);
-        let star = vec![("*".to_string(), "collector@example.org".to_string())];
-        let r = resolve(Some(&d), "gone@example.org", false, true, &star);
-        assert!(!r.known, "refused, not collected");
-        assert_eq!(r.resolved, "gone@example.org");
-    }
-
-    #[test]
-    fn api_mode_needs_a_collector_for_unknown_addresses() {
-        let r = resolve(
-            Some(&domain("api", true)),
-            "nobody@example.org",
-            false,
-            false,
-            &[],
-        );
-        assert!(!r.known, "the catch_all flag alone never reaches the store");
-        let r = resolve(
-            Some(&domain("forward", true)),
-            "nobody@example.org",
-            false,
-            false,
-            &[],
-        );
-        assert!(r.known, "forward mode keeps the flag");
-        let r = resolve(None, "a@unhosted.example", true, false, &[]);
-        assert!(!r.known);
-    }
-}
-
 /// Stored reputation for every identity of one message, plus the recipient's rules.
 #[derive(Default)]
 pub struct Reputation {
@@ -751,5 +674,82 @@ fn ev_keys(ev: &Event) -> Keys {
         domain: ev.sender_domain.clone(),
         composite: ev.mta_domain.clone().zip(ev.sender_domain.clone()),
         ip: ev.ip_key.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    fn domain(mode: &str, catch_all: bool) -> Domain {
+        Domain {
+            name: "example.org".into(),
+            delivery_mode: mode.into(),
+            delivery_target: "storage".into(),
+            filter_mode: "enforce".into(),
+            catch_all: if catch_all { 1.0 } else { 0.0 },
+            store_copy: 0.0,
+        }
+    }
+
+    fn al(local: &str, target: &str) -> (String, String) {
+        (local.into(), target.into())
+    }
+
+    #[test]
+    fn exact_alias_then_address_then_collector() {
+        let d = domain("api", false);
+        let both = [
+            al("*", "collector@example.org"),
+            al("sales", "dan@example.org"),
+        ];
+        let r = resolve(Some(&d), "sales@example.org", false, false, &both);
+        assert_eq!((r.known, r.resolved.as_str()), (true, "dan@example.org"));
+
+        let star = [al("*", "collector@example.org")];
+        let r = resolve(Some(&d), "dan+x@example.org", true, false, &star);
+        assert_eq!(
+            (r.known, r.via_alias, r.resolved.as_str()),
+            (true, false, "dan+x@example.org"),
+            "a real mailbox never goes to the collector"
+        );
+
+        let r = resolve(Some(&d), "nobody@example.org", false, false, &star);
+        assert_eq!(
+            (r.known, r.resolved.as_str()),
+            (true, "collector@example.org")
+        );
+    }
+
+    #[test]
+    fn a_retired_address_never_reaches_the_catch_all() {
+        let d = domain("api", false);
+        let star = vec![("*".to_string(), "collector@example.org".to_string())];
+        let r = resolve(Some(&d), "gone@example.org", false, true, &star);
+        assert!(!r.known, "refused, not collected");
+        assert_eq!(r.resolved, "gone@example.org");
+    }
+
+    #[test]
+    fn api_mode_needs_a_collector_for_unknown_addresses() {
+        let r = resolve(
+            Some(&domain("api", true)),
+            "nobody@example.org",
+            false,
+            false,
+            &[],
+        );
+        assert!(!r.known, "the catch_all flag alone never reaches the store");
+        let r = resolve(
+            Some(&domain("forward", true)),
+            "nobody@example.org",
+            false,
+            false,
+            &[],
+        );
+        assert!(r.known, "forward mode keeps the flag");
+        let r = resolve(None, "a@unhosted.example", true, false, &[]);
+        assert!(!r.known);
     }
 }
